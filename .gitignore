@@ -1,0 +1,11 @@
+node_modules/
+.DS_Store
+
+# 示例运行后的产物
+examples/library/repos/*/.git/
+examples/library/map/baseline.json
+examples/library/map/功能地图.html
+
+# 提醒：示例的源文件还没进过提交时，先删掉上面三个嵌套仓再 git add
+#（rm -rf examples/library/repos/*/.git），否则 git 会把它们记成嵌套仓指针，源文件进不了提交。
+# 源文件被跟踪之后，原地运行示例就不会再有这个问题。

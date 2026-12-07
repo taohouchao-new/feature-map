@@ -1,0 +1,30 @@
+{
+  "pages": [
+    {
+      "path": "pages/home/index",
+      "name": "home"
+    },
+    {
+      "path": "pages/book/detail",
+      "name": "bookDetail"
+    },
+    {
+      "path": "pages/mine/loans",
+      "name": "myLoans"
+    },
+    {
+      "path": "pages/drift/index",
+      "name": "bookDrift"
+    }
+  ],
+  "tabBar": {
+    "list": [
+      {
+        "pagePath": "pages/home/index"
+      },
+      {
+        "pagePath": "pages/mine/index"
+      }
+    ]
+  }
+}

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+/*__CSS__*/
+</style>
+</head>
+<body>
+<header class="topbar" id="topbar">
+  <div class="topbar-inner">
+    <div class="topbar-row">
+      <a class="brand" href="#overview"><span class="brand-main">__BRAND__</span><span class="brand-sub">功能地图</span></a>
+      <nav class="tabs" id="tabs" aria-label="页签"></nav>
+      <div class="search">
+        <svg class="search-icon" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M11.7 10.3a6 6 0 1 0-1.4 1.4l3 3a1 1 0 0 0 1.4-1.4zM7 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8"/></svg>
+        <input id="search" type="search" placeholder="搜索功能、按钮、文件或接口" autocomplete="off" spellcheck="false" aria-label="搜索">
+        <span class="search-count" id="search-count"></span>
+        <button class="search-clear" id="search-clear" type="button" hidden>清除</button>
+      </div>
+    </div>
+    <p class="baseline" id="baseline"></p>
+  </div>
+</header>
+<div class="layout">
+  <aside class="side" id="side"></aside>
+  <main class="main" id="main"></main>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>const DATA = __DATA__;</script>
+<script>
+/*__ENGINE__*/
+/*__APP__*/
+</script>
+</body>
+</html>
