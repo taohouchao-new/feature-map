@@ -113,7 +113,8 @@ h1, h2, h3, h4 { line-height: 1.35; }
 }
 .toc-link:hover { background: #eef1f6; text-decoration: none; color: var(--text); }
 .toc-link.active { background: var(--panel); color: var(--text); font-weight: 600; box-shadow: var(--shadow); }
-.toc-link .n { color: var(--faint); font-size: 12px; font-weight: 400; }
+/* 数量不跟着名字折行：目录项较窄、名字换行时，「10 步」会被拆成「10」和「步」两行 */
+.toc-link .n { color: var(--faint); font-size: 12px; font-weight: 400; flex: none; white-space: nowrap; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 4px 0; }
 .chip {
   border: 1px solid var(--line);
@@ -169,7 +170,8 @@ h1, h2, h3, h4 { line-height: 1.35; }
 .tag-danger { background: #fdecec; color: #b42318; }
 .code-list, .api-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
 .code-item { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.repo-chip { flex: none; font-size: 11px; padding: 1px 7px; border-radius: 4px; background: var(--soft); color: var(--c); font-weight: 600; }
+/* 仓库标签和流程步骤的端标签是同一个样子：淡色底、深色字，颜色跟随仓库或页签 */
+.repo-chip, .flow-end { flex: none; font-size: 11px; padding: 1px 7px; border-radius: 4px; background: var(--soft); color: var(--c); font-weight: 600; }
 .path {
   font-family: var(--mono);
   font-size: 12.5px;
@@ -206,6 +208,19 @@ h1, h2, h3, h4 { line-height: 1.35; }
 .rel-chip.dom { background: #fdf0dc; border-color: transparent; color: #8a4106; font-weight: 600; }
 .rel-chip.dom:hover { border-color: #b45309; color: #b45309; }
 .rel-label { font-size: 12px; color: var(--faint); align-self: center; }
+/* ---------- 流程 ---------- */
+/* 步骤按行排，编号用有序列表自带的。li 不改成弹性或网格布局：那样编号就不显示了。
+   行内元素自己换行，窄屏下端标签、文字、链接挤不下时链接落到下一行开头 */
+.flow-count { flex: none; font-size: 12px; color: var(--faint); white-space: nowrap; }
+.flow-steps { margin: 0; padding-left: 22px; }
+.flow-steps li { padding: 7px 0; border-bottom: 1px dashed var(--line); }
+.flow-steps li:first-child { padding-top: 2px; }
+.flow-steps li:last-child { padding-bottom: 0; border-bottom: 0; }
+.flow-steps li::marker { color: var(--faint); font-weight: 600; }
+.flow-end { display: inline-block; margin-right: 8px; vertical-align: 1px; }
+/* 正文允许在任何字符处断行，不禁止的话标签会被从中间拆到两行（上一行「活动详」、下一行「情」） */
+.flow-steps .rel-chip { margin-left: 8px; vertical-align: 1px; white-space: nowrap; }
+.flow-steps .tag { margin-left: 6px; vertical-align: 1px; }
 details.more { margin-top: 4px; }
 details.more summary { cursor: pointer; color: var(--accent); font-size: 12.5px; list-style: none; display: inline-block; padding: 2px 0; }
 details.more summary::-webkit-details-marker { display: none; }
@@ -260,6 +275,8 @@ article.dom h3 { margin: 0; font-size: 15.5px; display: flex; align-items: cente
 .guide { margin: 0; padding-left: 20px; }
 .guide li { margin-bottom: 6px; }
 .guide b { font-weight: 600; }
+/* 阅读顺序是打开页面后最先要看的，用左侧色条和别的卡片区分开 */
+.start { border-left: 4px solid var(--accent); }
 /* 命令和长路径要能折行，否则在「访问方式」表里会溢出被裁掉 */
 .cmd { font-family: var(--mono); font-size: 12.5px; background: #f6f7fb; border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; white-space: normal; overflow-wrap: anywhere; }
 

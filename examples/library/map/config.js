@@ -19,8 +19,9 @@ module.exports = {
   // 路径简写：内容源里写 'j:controller/X.java'，进页面和定位时展开成真实路径
   shortcuts: { 'j:': 'src/main/java/com/example/library/' },
 
-  // 页签按这里的顺序出现。每个页签一个内容文件。
+  // 页签按这里的顺序出现。每个页签一个内容文件。业务流程放在各端前面：新人先走通一条流程，再按端找功能
   tabs: [
+    { id: 'flows', name: '业务流程', kind: 'flows', source: './content.flows.js', color: '#5b32b5', desc: '借书、逾期提醒的完整过程，每一步都能点进对应的功能' },
     { id: 'admin', name: '管理后台', kind: 'features', source: './content.admin.js', color: '#0052d9', desc: '管理员维护图书、审核借阅' },
     { id: 'app', name: '小程序', kind: 'features', source: './content.app.js', color: '#0e8a5f', desc: '读者查书、借书、看自己的借阅' },
     { id: 'api', name: '后端', kind: 'backend', source: './content.api.js', color: '#b45309', desc: '给两端提供同一套接口' },

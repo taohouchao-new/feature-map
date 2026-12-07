@@ -1,5 +1,5 @@
 'use strict';
-// 引擎测试用的最小数据集：两个功能页签、一个后端页签、一个须知页签。
+// 引擎测试用的最小数据集：一个流程页签、两个功能页签、一个后端页签、一个须知页签。
 const SHA = 'a'.repeat(40);
 const repo = (name, color) => ({
   name, branch: 'main', sha: SHA, short: SHA.slice(0, 7), color,
@@ -48,6 +48,14 @@ module.exports = {
         { id: 'dead', title: '没有入口的页面与代码', type: 'dead', items: [{ code: code('app', 'src/pages/old.vue', 1), note: '没有引用' }], notes: [] },
         { id: 'docs', title: '相关文档', type: 'docs', items: [{ title: 'README', href: '../../README.md', desc: '' }] },
         { id: 'security', title: '安全说明', type: 'security', text: '安全问题单独登记' },
+      ],
+    },
+    {
+      id: 'flows', name: '业务流程', kind: 'flows', color: '#5b32b5', desc: '跨端的操作按先后顺序串起来', intro: '流程页签的说明',
+      // 步骤里只存引用（kind + id）：端名、链接文字和状态标签由引擎从目标上取
+      flows: [
+        { id: 'user-flow', tab: 'flows', name: '用户：从新建到登录', desc: '运营在后台新建用户，用户在小程序补全资料', notes: '',
+          steps: [{ text: '运营新建用户', kind: 'f', id: 'admin-user' }, { text: '系统保存用户资料', kind: 's', id: 'user' }, { text: '用户首次登录后填写资料', kind: 'f', id: 'app-profile' }] },
       ],
     },
   ],

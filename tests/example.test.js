@@ -38,7 +38,7 @@ test('示例：能初始化、构建，并通过自检', () => {
   const init = setup(dir);
   assert.equal(init.status, 0, init.stderr);
   const html = fs.readFileSync(pageOf(dir), 'utf8');
-  for (const part of ['星河图书', '管理后台', '小程序', '后端', '接手须知', '逾期提醒', '/ws/notice/*', '已下线的图书漂流']) {
+  for (const part of ['星河图书', '业务流程', '管理后台', '小程序', '后端', '接手须知', '借书：从申请到归还', '逾期提醒', '/ws/notice/*', '已下线的图书漂流']) {
     assert.ok(html.includes(part), `页面应包含「${part}」`);
   }
   assert.equal(html.includes('__DATA__'), false, '占位符应全部被替换');
@@ -55,6 +55,14 @@ test('示例：生成的页面数据能被引擎重新渲染，各类页签都�
   const e = createEngine(dataOf(fs.readFileSync(pageOf(dir), 'utf8')));
   const base = e.initialState();
   assert.ok(e.renderMain(base).includes('<svg'), '总览应有架构图');
+  const flows = e.renderMain({ ...base, tab: 'flows', open: new Set(['borrow']) });
+  assert.equal((flows.match(/<article class="feat flow/g) || []).length, 2);
+  // 步骤落在哪个端由引用目标决定；「续借」受开关控制，这一步自动带上状态标签
+  assert.ok(flows.includes('管理后台</span><span class="flow-text">管理员在借阅记录里「通过」；点「驳回」则这次借阅不成立</span><a class="rel-chip" href="#f/admin-loan">借阅记录</a>'));
+  assert.ok(/点「续借」，借期延长 30 天<\/span><a class="rel-chip" href="#f\/app-renew">续借<\/a><span class="tag tag-accent">受开关控制<\/span>/.test(flows));
+  // 图书列表的卡片上能看到它所在的流程
+  const admin = e.renderMain({ ...base, tab: 'admin', open: new Set(['admin-book']) });
+  assert.ok(admin.includes('<span class="rel-label">所属流程</span><a class="rel-chip" href="#w/borrow">借书：从申请到归还</a>'));
   assert.equal((e.renderMain({ ...base, tab: 'admin' }).match(/<article class="feat/g) || []).length, 3);
   assert.equal((e.renderMain({ ...base, tab: 'app' }).match(/<article class="feat/g) || []).length, 5);
   assert.ok(e.renderMain({ ...base, tab: 'api' }).includes('id="d-report"'));
@@ -82,6 +90,21 @@ test('示例：引用了不存在的文件或接口时，构建失败并指出�
   const r3 = broken("['DELETE /books/list'],");
   assert.equal(r3.status, 1, r3.stderr);
   assert.ok(r3.stderr.includes('接口方法不符 [功能 admin-book] DELETE /books/list'), r3.stderr);
+});
+
+test('示例：流程的某一步引用了不存在的功能时，构建失败并指出是哪一步', () => {
+  const dir = freshExample();
+  assert.equal(setup(dir).status, 0);
+  const file = path.join(dir, 'map', 'content.flows.js');
+  const original = fs.readFileSync(file, 'utf8');
+  // 把「管理员审核」那一步的功能名改掉，模拟功能改名后内容源没跟着改
+  const renamed = original.replace("{ ref: 'f:admin-loan', text: '管理员在借阅记录里「通过」", "{ ref: 'f:admin-loans', text: '管理员在借阅记录里「通过」");
+  assert.notEqual(renamed, original);
+  fs.writeFileSync(file, renamed);
+  const r = build(dir);
+  assert.equal(r.status, 1);
+  assert.ok(r.stderr.includes('流程 borrow第 4 步引用了不存在的条目：f:admin-loans（写成 f:功能id 或 s:业务域id）'), r.stderr);
+  assert.equal(/^\s+at /m.test(r.stderr), false, '不该带堆栈');
 });
 
 test('示例：找不到地图目录时给出用法提示', () => {

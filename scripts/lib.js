@@ -10,7 +10,7 @@ const HEX_RE = /^#[0-9a-f]{6}$/i;
 const SHA_RE = /^[0-9a-f]{40}$/i;
 const METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'];
 const TONES = ['neutral', 'warn', 'accent', 'danger'];
-const KINDS = ['features', 'backend', 'notes'];
+const KINDS = ['features', 'backend', 'notes', 'flows'];
 const isObj = (x) => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
 const isText = (x) => typeof x === 'string' && x !== '';
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -19,41 +19,46 @@ const asText = (x) => String(x == null ? '' : x);
 // 类型写错时不报错的话，数据会被静默丢掉，或者进了页面变成 [object Object]、让页面脚本起不来。
 // 按字段名查而不是在每个用到的地方各写一遍，嵌套的结构（如处理口径里的 doc）也一起覆盖到。
 // api 在访问方式里是一段文字，在功能和业务域里是「方法 路径」的数组，由调用方用 opts.apiAsList 说明是哪一种。
+// steps 在功能里是字符串的数组，在流程里是 { ref, text } 的数组，由调用方用 opts.stepsAsObjects 说明是哪一种。
 // 下面这几个字段是「以 id 为键」的映射，它们的键不是字段名，规则不适用
-const TEXT_FIELDS = new Set(['id', 'name', 'label', 'title', 'desc', 'intro', 'group', 'effect', 'notes', 'note', 'summary', 'policy', 'text', 'path', 'anchor', 'repo', 'api', 'branch', 'dir', 'sha', 'cron', 'edge', 'online', 'local', 'localNote', 'pre', 'status', 'source', 'href', 'kind', 'end', 'tab', 'output', 'brand', 'maintain', 'generatedAt', 'controllerLabel', 'timerNotes', 'socketNotes', 'securityNote', 'color', 'tone', 'include', 'prefix']);
-const LIST_FIELDS = new Set(['tabs', 'features', 'domains', 'timers', 'sockets', 'socketCode', 'code', 'steps', 'controllers', 'refs', 'lines', 'deadNotes', 'roles', 'ends', 'externals', 'access', 'noEntry', 'deprecated', 'conventions', 'dead', 'docs', 'order', 'list']);
+const TEXT_FIELDS = new Set(['id', 'name', 'label', 'title', 'desc', 'intro', 'group', 'effect', 'notes', 'note', 'summary', 'policy', 'text', 'ref', 'path', 'anchor', 'repo', 'api', 'branch', 'dir', 'sha', 'cron', 'edge', 'online', 'local', 'localNote', 'pre', 'status', 'source', 'href', 'kind', 'end', 'tab', 'output', 'brand', 'maintain', 'generatedAt', 'controllerLabel', 'timerNotes', 'socketNotes', 'securityNote', 'color', 'tone', 'include', 'prefix']);
+const LIST_FIELDS = new Set(['tabs', 'features', 'flows', 'domains', 'timers', 'sockets', 'socketCode', 'code', 'steps', 'controllers', 'refs', 'lines', 'deadNotes', 'roles', 'ends', 'externals', 'access', 'noEntry', 'deprecated', 'conventions', 'dead', 'docs', 'order', 'list']);
 const STRING_LIST_FIELDS = new Set(['steps', 'controllers', 'refs', 'lines', 'deadNotes', 'order', 'list']);
 const ID_MAPS = new Set(['repos', 'statuses', 'shortcuts', 'titles']);
 const typeName = (v) => ({ number: '数字', boolean: '布尔值', function: '函数', object: v === null ? '空值' : '对象', string: '一段文字' })[typeof v] || typeof v;
 function checkShapes(node, at, fail, opts = {}) {
-  const { apiAsList = false, depth = 0 } = opts;
+  const { apiAsList = false, stepsAsObjects = false, depth = 0 } = opts;
   // 循环引用或特别深的嵌套：报出来，不让检查自己栈溢出
   if (depth > 40) { fail(`${at.slice(0, -3)}嵌套得太深（超过 40 层）`); return; }
   let entries;
   try { entries = Object.entries(node); } catch (e) { fail(`${at.slice(0, -3)}里有读不出来的字段`); return; }
+  // 子节点沿用同一套字段口径，只把深度加一
+  const deeper = { apiAsList, stepsAsObjects, depth: depth + 1 };
   for (const [key, value] of entries) {
     // endpoints 由后面的接口来源逻辑自己校验（repo 在那里可以是字符串，也可以是数组）
     if (value == null || key === 'endpoints') continue;
     const field = at + key;
-    const stringList = STRING_LIST_FIELDS.has(key) || (apiAsList && key === 'api');
+    const stringList = !stepsAsObjects && (STRING_LIST_FIELDS.has(key) || (apiAsList && key === 'api'));
+    // 流程里的 steps 放的是对象，但仍然必须是数组
+    const listField = stringList || LIST_FIELDS.has(key) || (stepsAsObjects && key === 'steps');
     const text = TEXT_FIELDS.has(key) && !(apiAsList && key === 'api');
     if (ID_MAPS.has(key)) {
       if (!isObj(value)) fail(`${field} 必须是以 id 为键的对象（现在写成了${typeName(value)}）`);
-      else for (const [id, item] of Object.entries(value)) if (isObj(item)) checkShapes(item, `${field} 的 ${id} 的 `, fail, { depth: depth + 1 });
+      else for (const [id, item] of Object.entries(value)) if (isObj(item)) checkShapes(item, `${field} 的 ${id} 的 `, fail, deeper);
     } else if (Array.isArray(value)) {
       if (stringList) {
         value.forEach((item, i) => { if (!isText(item)) fail(`${field} 第 ${i + 1} 项必须是字符串（现在写成了${typeName(item)}）`); });
       } else if (text) {
         fail(`${field} 必须是字符串，不能是数组`);
       } else {
-        value.forEach((item, i) => { if (isObj(item)) checkShapes(item, `${field} 第 ${i + 1} 项的 `, fail, { apiAsList, depth: depth + 1 }); });
+        value.forEach((item, i) => { if (isObj(item)) checkShapes(item, `${field} 第 ${i + 1} 项的 `, fail, deeper); });
       }
     } else if (typeof value === 'string') {
-      if (stringList) fail(`${field} 必须是数组（现在写成了${typeName(value)}）`);
-    } else if (text || LIST_FIELDS.has(key)) {
+      if (listField) fail(`${field} 必须是数组（现在写成了${typeName(value)}）`);
+    } else if (text || listField) {
       fail(`${field} 必须${text ? '是字符串' : '是数组'}（现在写成了${typeName(value)}）`);
     } else if (isObj(value)) {
-      checkShapes(value, `${field} 的 `, fail, { apiAsList, depth: depth + 1 });
+      checkShapes(value, `${field} 的 `, fail, deeper);
     }
   }
 }
@@ -68,6 +73,7 @@ const CONTENT_FIELDS = {
   backend: [['intro', 'controllerLabel', 'domains', 'timers', 'timerNotes', 'sockets', 'socketNotes', 'socketCode'], ['domains', 'timers', 'sockets']],
   // security 是段落的 id，内容文件里的字段名叫 securityNote
   notes: [['titles', 'order', ...Object.keys(NOTE_TITLES).filter((k) => k !== 'security'), 'deadNotes', 'securityNote'], ['noEntry', 'deprecated', 'conventions', 'dead', 'docs', 'securityNote']],
+  flows: [['intro', 'flows'], ['flows']],
 };
 // 各托管平台的文件与提交地址。{web} 在这里替换，{sha}/{path}/{line} 留给页面渲染时替换
 const HOSTS = {
@@ -508,22 +514,18 @@ function assemble(config, sources, io, baseDir, notLoaded) {
   const checkStatus = (status, where) => { if (status != null && status !== 'active' && !isObj(statuses[status])) fail(`状态没有定义：${where} ${status}`); };
   const featureIds = new Set();
   const domainIds = new Set();
+  const flowIds = new Set();
   const built = Object.create(null);
   // 端的颜色默认跟随它链接到的页签，这样图里和页签上是同一个颜色
   const tabColorOf = (href) => { const t = typeof href === 'string' && isObj(built[href.slice(1)]) ? built[href.slice(1)] : null; return t && t.color; };
-  // 须知里引用的显示名：功能是「页签名 · 功能名」，业务域是「后端页签名 · 业务域名」
-  const refLabel = (kind, id) => {
+  // 引用目标所在的页签和显示名：功能是「页签名 · 功能名」，业务域是「后端页签名 · 业务域名」
+  const refInfo = (kind, id) => {
     for (const t of rawTabs) {
       const src = isObj(sources) ? sources[t.id] : null;
       if (!isObj(src)) continue;
-      if (kind === 'f' && t.kind === 'features') {
-        const f = list(src.features).find((x) => isObj(x) && x.id === id);
-        if (f) return `${t.name} · ${f.name}`;
-      }
-      if (kind === 's' && t.kind === 'backend') {
-        const d = list(src.domains).find((x) => isObj(x) && x.id === id);
-        if (d) return `${t.name} · ${d.name}`;
-      }
+      const found = kind === 'f' && t.kind === 'features' ? list(src.features) : kind === 's' && t.kind === 'backend' ? list(src.domains) : [];
+      const item = found.find((x) => isObj(x) && x.id === id);
+      if (item) return { tab: t.id, label: `${t.name} · ${item.name}` };
     }
     return null;
   };
@@ -537,7 +539,7 @@ function assemble(config, sources, io, baseDir, notLoaded) {
     const section = rest.join('/');
     const names = [section, decode(section)];
     const sectionsOf = (tabId) => {
-      if (tabId === 'overview') return ['ends', 'guide'].concat(isObj(config.architecture) ? ['arch'] : [], list(config.access).length ? ['access'] : []);
+      if (tabId === 'overview') return ['start', 'ends', 'guide'].concat(isObj(config.architecture) ? ['arch'] : [], list(config.access).length ? ['access'] : []);
       const tab = built[tabId];
       if (!tab) return [];
       if (tab.kind === 'features') return tab.features.map((f) => f.group);
@@ -572,7 +574,7 @@ function assemble(config, sources, io, baseDir, notLoaded) {
     }
     // 内容文件导出的是数组或别的值时，页签会整个消失；按字段名查类型，写错的逐个报出来
     if (!isObj(sources[tab.id])) { fail(`内容文件 ${tab.id}（${tab.source}）必须导出一个对象`); continue; }
-    checkShapes(sources[tab.id], `内容文件 ${tab.id} 的 `, fail, { apiAsList: true });
+    checkShapes(sources[tab.id], `内容文件 ${tab.id} 的 `, fail, { apiAsList: true, stepsAsObjects: tab.kind === 'flows' });
     // 每种页签只读固定的几个字段。拼错的字段名（feature 少个 s）、放错 kind 的整个文件都会让内容静默消失，所以提醒一句
     const [layout, content] = CONTENT_FIELDS[tab.kind];
     Object.keys(sources[tab.id]).filter((k) => !layout.includes(k)).forEach((k) => warn(`内容文件 ${tab.id}（${tab.source}）的 ${k} 不会被使用：${tab.kind} 页签只认 ${layout.join('、')}`));
@@ -580,8 +582,8 @@ function assemble(config, sources, io, baseDir, notLoaded) {
   }
   // 引擎只渲染一个须知页签
   if (rawTabs.filter((t) => t.kind === 'notes').length > 1) fail('只能有一个 notes 页签');
-  // 后端页签最先处理：业务域的 id 要先登记，功能页签和须知里的引用才能校验；须知放最后
-  const RANK = { backend: 0, features: 1, notes: 2 };
+  // 后端页签最先处理：业务域的 id 要先登记，功能页签和须知里的引用才能校验；功能其次；流程引用功能和业务域，排在这两者之后；须知放最后
+  const RANK = { backend: 0, features: 1, flows: 2, notes: 3 };
   const ordered = rawTabs.filter((t) => isObj(sources) && isObj(sources[t.id])).sort((a, b) => (RANK[a.kind] || 0) - (RANK[b.kind] || 0));
   for (const tab of ordered) {
     const src = sources[tab.id];
@@ -629,6 +631,29 @@ function assemble(config, sources, io, baseDir, notLoaded) {
         socketNotes: asText(src.socketNotes),
         socketCode: locateAll(src.socketCode, 'WebSocket'),
       };
+    } else if (tab.kind === 'flows') {
+      built[tab.id] = { ...page, flows: items(src.flows, `页签「${tab.name}」的流程列表 `).map((w) => {
+        const where = `流程 ${w.id}`;
+        if (!ID_RE.test(w.id || '')) fail(`流程 id 非法：${w.id}（小写字母、数字、连字符）`);
+        if (flowIds.has(w.id)) fail(`流程 id 重复：${w.id}`);
+        flowIds.add(w.id);
+        requireFields(w, ['name', 'desc', 'steps'], `${where} `);
+        const steps = items(w.steps, `${where}的步骤列表 `);
+        // 只有一段的不是流程：写进功能的 effect 或须知的通用约定就够了
+        if (list(w.steps).length && steps.length < 2) fail(`${where}至少要有 2 步`);
+        return {
+          id: w.id, tab: tab.id, name: w.name, desc: w.desc,
+          steps: steps.map((s, i) => {
+            const at = `${where}第 ${i + 1} 步`;
+            requireFields(s, ['ref', 'text'], `${at} `);
+            const [kind, id] = String(s.ref).split(':');
+            // 每一步都要落到地图里已有的条目上：功能改名或下线后这里会报错，流程不会悄悄断链
+            if (!refInfo(kind, id)) fail(`${at}引用了不存在的条目：${s.ref}（写成 f:功能id 或 s:业务域id）`);
+            return { text: s.text, kind, id };
+          }),
+          notes: w.notes == null ? '' : w.notes,
+        };
+      }) };
     } else {
       built[tab.id] = { ...page, sections: noteSections(src) };
     }
@@ -652,9 +677,9 @@ function assemble(config, sources, io, baseDir, notLoaded) {
               name: asText(it.name), summary: it.summary, policy: it.policy, doc,
               refs: list(it.refs).map((ref) => {
                 const [kind, id] = String(ref).split(':');
-                const label = refLabel(kind, id);
-                if (!label) { fail(`引用了不存在的条目：${ref}（写成 f:功能id 或 s:业务域id）`); return null; }
-                return { href: '#' + kind + '/' + id, label };
+                const target = refInfo(kind, id);
+                if (!target) { fail(`引用了不存在的条目：${ref}（写成 f:功能id 或 s:业务域id）`); return null; }
+                return { href: '#' + kind + '/' + id, label: target.label };
               }).filter(Boolean),
             };
           }),

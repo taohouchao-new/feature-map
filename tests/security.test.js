@@ -185,3 +185,30 @@ test('整页扫描：把各种带标记的字段一起塞进内容源，产物�
   assert.equal(/onerror=alert\(1\)>/.test(html), false, '出现了没有被转义的 >');
   assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;'));
 });
+
+test('流程：流程名、步骤文字里的标记被转义；#w/ 后面跟原型链上的属性名时回落到总览', () => {
+  const payload = '<img src=x onerror=alert(1)>';
+  const i = input();
+  i.config.tabs.push({ id: 'flows', name: '业务流程', kind: 'flows', source: './content.flows.js', color: '#5b32b5' });
+  i.sources.flows = { intro: payload, flows: [{ id: 'w', name: payload, desc: payload, notes: payload, steps: [{ ref: 'f:home', text: payload }, { ref: 'f:home', text: '第二步' }] }] };
+  const data = build(i).data;
+  // 带搜索词渲染：流程默认收起，步骤文字只在展开后才输出
+  const html = renderAll(data, 'img');
+  assert.equal(/<img/.test(html), false, '产物里出现了原样的 <img');
+  assert.equal(/onerror=alert\(1\)>/.test(html), false, '出现了没有被转义的 >');
+  // 搜索词 img 在原文上切开：标签的 < 被转义，img 落在高亮里
+  assert.ok(html.includes('<span class="flow-text">&lt;<mark>img</mark> src=x onerror=alert(1)&gt;</span>'));
+  const e = createEngine(data);
+  for (const hash of ['#w/constructor', '#w/toString', '#w/__proto__', '#w/hasOwnProperty']) {
+    const state = e.route(e.initialState(), hash);
+    assert.equal(state.tab, 'overview', `${hash} 应回落到总览`);
+    assert.equal(/undefined/.test(e.renderMain(state) + e.renderSide(state)), false, `${hash} 的渲染结果里出现了 undefined`);
+  }
+  // 纵深防御：数据里混进指向不存在条目的步骤时，只显示文字，不崩
+  const stray = JSON.parse(JSON.stringify(data));
+  stray.tabs.find((t) => t.id === 'flows').flows[0].steps.push({ text: '目标丢了', kind: 'f', id: 'ghost' });
+  stray.tabs.find((t) => t.id === 'flows').flows[0].steps.push({ text: '业务域也丢了', kind: 's', id: 'ghost' });
+  const out = createEngine(stray).renderMain({ ...e.initialState(), tab: 'flows', open: new Set(['w']) });
+  assert.ok(out.includes('<span class="flow-text">目标丢了</span></li>') && out.includes('<span class="flow-text">业务域也丢了</span></li>'), out.slice(out.indexOf('目标丢了') - 60));
+  assert.equal(/undefined/.test(out), false);
+});

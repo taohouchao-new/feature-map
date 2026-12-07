@@ -72,7 +72,8 @@ function main() {
     report.withoutAnchor = all.filter((c) => !c.anchor).length;
     report.tabs = data.tabs.map((t) => (t.kind === 'notes' ? `${t.name}：${t.sections.length} 个段落`
       : t.kind === 'backend' ? `${t.name}：${t.domains.length} 个业务域 / ${t.timers.length} 个定时任务 / ${t.sockets.length} 个 WebSocket`
-        : `${t.name}：${t.features.length} 项功能`));
+        : t.kind === 'flows' ? `${t.name}：${t.flows.length} 条流程`
+          : `${t.name}：${t.features.length} 项功能`));
     report.baseline = Object.entries(data.repos).map(([key, r]) => `${key}=${r.short}/${r.branch}`);
     report.linkHosts = [...new Set(html.match(/https?:\/\/[A-Za-z0-9.-]+/g) || [])];
 

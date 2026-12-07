@@ -5,7 +5,7 @@
 - `repos/admin`：React 管理后台
 - `repos/app`：uni-app 小程序
 - `repos/api`：Spring Boot 后端
-- `map/`：地图目录，`config.js` 加四个内容源文件，真实项目里要写的就是这些
+- `map/`：地图目录，`config.js` 加五个内容源文件，真实项目里要写的就是这些
 
 ## 运行
 

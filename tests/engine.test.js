@@ -65,7 +65,8 @@ test('总览的搜索计数是各页签之和', () => {
   const e = engine();
   const state = { ...e.initialState(), q: '用户' };
   const c = e.counts(state);
-  assert.equal(c.overview, c.admin + c.app + c.api);
+  assert.equal(c.flows, 1, '流程名里带「用户」，应算进结果');
+  assert.equal(c.overview, c.admin + c.app + c.api + c.flows);
 });
 
 test('后端页签的状态筛选不影响定时任务与 WebSocket（回归：筛「已下线」后名字里带相关字样的定时任务反而被隐藏）', () => {
@@ -87,7 +88,7 @@ test('渲染时转义内容与搜索词，不产生可执行标记', () => {
 test('渲染结果里不出现 undefined、null 或 [object（回归：段落标题后面跟着「undefined 个」）', () => {
   const e = engine();
   const base = e.initialState();
-  const html = ['overview', 'admin', 'api', 'notes'].map((tab) => { const s = { ...base, tab }; return e.renderMain(s) + e.renderSide(s); }).join('') + e.renderTabs(base) + e.renderBaseline();
+  const html = ['overview', 'admin', 'api', 'notes', 'flows'].map((tab) => { const s = { ...base, tab }; return e.renderMain(s) + e.renderSide(s); }).join('') + e.renderTabs(base) + e.renderBaseline();
   assert.equal(/undefined|null|\[object /.test(html), false);
 });
 
@@ -199,4 +200,85 @@ test('架构图：{count:页签id} 里的页签 id 带连字符时照样展开�
   // 指向总览的节点也能点
   const home = createEngine({ ...DATA, architecture: { ...DATA.architecture, backend: { ...DATA.architecture.backend, href: '#overview' } } });
   assert.ok(home.renderArchitecture().includes('<a href="#overview">'), '指向总览的节点应当是链接');
+});
+
+// ---------- 业务流程与阅读顺序 ----------
+
+const flowsState = (patch) => ({ ...engine().initialState(), tab: 'flows', ...patch });
+
+test('流程页签：每一步带端名标签和指向条目的链接，展开后才显示步骤', () => {
+  const e = engine();
+  const closed = e.renderMain(flowsState());
+  assert.equal(countMatches(closed, /<article class="feat flow/g), 1);
+  assert.equal(closed.includes('class="feat flow open"'), false, '默认收起');
+  assert.ok(closed.includes('<span class="flow-count">3 步</span>'), '收起时能看到步数');
+  const html = e.renderMain(flowsState({ open: new Set(['user-flow']) }));
+  assert.ok(html.includes('class="feat flow open" id="w-user-flow"'));
+  // 指向功能：端名是功能所在的页签，链接是功能的深链接
+  assert.match(html, /<span class="flow-end" style="--c:#0052d9;--soft:[^"]*">管理后台<\/span><span class="flow-text">运营新建用户<\/span><a class="rel-chip" href="#f\/admin-user">用户列表<\/a>/);
+  // 指向业务域：端名是后端页签，链接到业务域
+  assert.match(html, /<span class="flow-end" style="--c:#b45309;--soft:[^"]*">后端<\/span><span class="flow-text">系统保存用户资料<\/span><a class="rel-chip" href="#s\/user">用户<\/a>/);
+  // 侧栏目录直接列流程，链接就是深链接
+  const side = e.renderSide(flowsState());
+  assert.ok(side.includes('href="#w/user-flow" data-target="w-user-flow"'), side);
+  assert.ok(side.includes('<span class="n">3 步</span>'));
+  assert.equal(side.includes('data-status'), false, '流程没有状态可筛，不出筛选按钮');
+});
+
+test('流程页签：搜索时展开命中的流程；搜功能名能搜到包含它的流程', () => {
+  const e = engine();
+  // 「个人资料」只出现在被引用的功能名里，流程自己的文字里没有
+  const state = flowsState({ q: '个人资料' });
+  const html = e.renderMain(state);
+  assert.ok(html.includes('class="feat flow open"'));
+  assert.equal(e.counts(state).flows, 1);
+  const none = flowsState({ q: '不存在的词' });
+  assert.equal(e.counts(none).flows, 0);
+  assert.ok(e.renderMain(none).includes('class="empty"'));
+});
+
+test('深链接：流程跳到它所在的页签并展开；不存在或指向原型链的回落到总览', () => {
+  const e = engine();
+  const state = e.route({ ...e.initialState(), tab: 'app', q: '词', status: 'offline' }, '#w/user-flow');
+  assert.equal(state.tab, 'flows');
+  assert.equal(state.focus, 'w-user-flow');
+  assert.equal(state.q, '');
+  assert.equal(state.status, 'all');
+  assert.ok(state.open.has('user-flow'));
+  assert.equal(e.sectionTarget(state), 'w-user-flow');
+  for (const hash of ['#w/not-exist', '#w/constructor', '#w/toString', '#w/__proto__']) assert.equal(e.route(e.initialState(), hash).tab, 'overview', hash);
+});
+
+test('功能卡片的「所属流程」：列出包含这项功能的流程，不在任何流程里时不显示这一行', () => {
+  const e = engine();
+  const html = e.renderMain({ ...e.initialState(), tab: 'admin', open: new Set(['admin-user', 'admin-report']) });
+  assert.ok(html.includes('<div class="rel-end"><span class="rel-label">所属流程</span><a class="rel-chip" href="#w/user-flow">用户：从新建到登录</a></div>'));
+  assert.equal(html.slice(html.indexOf('id="f-admin-report"')).includes('所属流程'), false, '旧报表不在任何流程里');
+  assert.equal(html.slice(0, html.indexOf('id="f-admin-report"')).match(/所属流程/g).length, 1, '这一行只出现在相关里一次');
+});
+
+test('总览：阅读顺序排在最前面并链接到流程页签；各端卡片和搜索结果里有流程', () => {
+  const e = engine();
+  const html = e.renderMain(e.initialState());
+  const at = html.indexOf('id="o-start"');
+  assert.ok(at >= 0 && at < html.indexOf('id="o-arch"') && at < html.indexOf('id="o-ends"'), '阅读顺序应在架构图和各端之前');
+  assert.ok(html.includes('<li><b>走一条流程</b>：到<a href="#flows">「业务流程」</a>挑一条'));
+  assert.ok(html.includes('<span class="big">1</span> 条流程，3 步'), '各端卡片里应有流程页签');
+  assert.ok(e.renderSide(e.initialState()).includes('data-target="o-start"'), '侧栏目录第一项是阅读顺序');
+  // 搜索时结果区排在阅读顺序前面，命中的流程带高亮
+  const found = e.renderMain({ ...e.initialState(), q: '用户' });
+  assert.ok(found.indexOf('class="xres"') < found.indexOf('id="o-start"'));
+  assert.ok(found.includes('<a class="rel-chip" href="#w/user-flow"><mark>用户</mark>：从新建到登录</a>'));
+});
+
+test('总览：没有配置流程页签时，「走一条流程」这一步去掉，页面照常', () => {
+  const plain = createEngine({ ...DATA, tabs: DATA.tabs.filter((t) => t.kind !== 'flows') });
+  const html = plain.renderMain(plain.initialState());
+  assert.equal(html.includes('走一条流程'), false);
+  assert.ok(html.includes('<li><b>看全貌</b>'));
+  const start = html.slice(html.indexOf('id="o-start"'), html.indexOf('</ol>', html.indexOf('id="o-start"')));
+  assert.equal(countMatches(start, /<li>/g), 3, '阅读顺序只剩三步');
+  const c = plain.counts({ ...plain.initialState(), q: '用户' });
+  assert.equal(c.overview, c.admin + c.app + c.api);
+  assert.equal(c.flows, undefined);
 });

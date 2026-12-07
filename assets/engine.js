@@ -13,14 +13,14 @@
   const L = {
     overview: '总览',
     clear: '清除', status: '状态', all: '全部', none: '无', copy: '复制', feature: '功能', desc: '说明',
-    arch: '整体架构', ends: '各端', access: '访问方式', guideTitle: '怎么用这个页面',
+    arch: '整体架构', ends: '各端', access: '访问方式', guideTitle: '怎么用这个页面', startTitle: '从这里开始', inFlows: '所属流程',
     accessCols: ['端', '线上地址', '接口地址', '本地启动', '前置条件'],
     steps: '页面操作路径', code: '代码入口', api: '后端接口', related: '相关', moreFiles: '更多文件（{n}）',
     controllers: '控制器', noControllers: '未列出', keyApi: '关键接口', users: '使用它的功能',
     noUsers: '没有前端功能使用',
     domains: '业务域', timers: '定时任务', sockets: 'WebSocket 端点',
     timerCols: ['名称', '执行时间', '作用', '代码'], socketCols: ['端点', '名称', '说明'],
-    unit: '{n} 项', unitTotal: '（共 {n} 项）', unitCount: '{n} 个', featureStats: '{n} 项功能，{g} 组',
+    unit: '{n} 项', unitTotal: '（共 {n} 项）', unitCount: '{n} 个', featureStats: '{n} 项功能，{g} 组', stepCount: '{n} 步', flowStats: '{n} 条流程，{s} 步',
     backendStats: '{n} 个业务域，{t} 个定时任务，{s} 个 WebSocket 端点', countFeature: '{n} 项功能',
     results: '{n} 条结果', noResults: '无结果', otherTabs: '其它页签里也有匹配：', otherCount: '{name} {n} 条',
     searchTitle: '「{q}」的搜索结果', empty: '没有匹配「{q}」的内容。换个关键词，或点右上角的「清除」。', emptyPlain: '没有匹配的内容。',
@@ -37,6 +37,13 @@
       ['串起各端', '「相关」里列出同一个后端业务域在其它端的别的功能，点一下就能跳过去；后端页签里每个业务域也列出使用它的前端功能。'],
     ],
     guideStatus: '注意状态标签',
+    // 阅读顺序，放在总览最前面。带 {flows} 的那一条只在配置了流程页签时出现，页签名由引擎填进去
+    start: [
+      ['看全貌', '先看整体架构图，知道有哪几个端、各用什么技术、怎么连到后端。'],
+      ['走一条流程', '到{flows}挑一条和手头任务相关的，按步骤从头走到尾，每一步都能点进对应的功能。'],
+      ['看功能', '功能卡片写的是页面操作路径（怎么一步步点进去）和进去之后能做什么。'],
+      ['进代码', '卡片里的代码入口直接落到基线版本的对应行，旁边是它调的后端接口。'],
+    ],
   };
   const fmt = (tpl, vars) => tpl.replace(/\{(\w+)\}/g, (m, k) => (Object.prototype.hasOwnProperty.call(vars, k) ? vars[k] : m));
   // 统计行里的第一个数字放大，和后面的说明文字区分开
@@ -78,11 +85,16 @@
     const LIST_TABS = DATA.tabs.filter((t) => t.kind !== 'notes');
     const FEATURES = LIST_TABS.filter((t) => t.kind === 'features').flatMap((t) => t.features);
     const FEATURE_BY_ID = lookup(FEATURES.map((f) => [f.id, f]));
+    const FLOWS = LIST_TABS.filter((t) => t.kind === 'flows').flatMap((t) => t.flows || []);
+    const FLOW_BY_ID = lookup(FLOWS.map((w) => [w.id, w]));
+    // 每个功能出现在哪些流程里：功能卡片的「所属流程」从这里取
+    const FLOWS_OF = lookup(FEATURES.map((f) => [f.id, FLOWS.filter((w) => (w.steps || []).some((s) => s.kind === 'f' && s.id === f.id))]));
     // 业务域 id 在全部页签内唯一；这里记下每个业务域属于哪个后端页签
     const DOMAIN_TAB = lookup(LIST_TABS.filter((t) => t.kind === 'backend').flatMap((t) => (t.domains || []).map((d) => [d.id, t.id])));
     const domainOf = (id) => TAB_BY_ID[DOMAIN_TAB[id]].domains.find((d) => d.id === id);
     const NOTES = DATA.tabs.find((t) => t.kind === 'notes');
     const tabColor = (id) => (TAB_BY_ID[id] && TAB_BY_ID[id].color) || FALLBACK_COLOR;
+    const tabSoft = (id) => (TAB_BY_ID[id] && TAB_BY_ID[id].soft) || FALLBACK_SOFT;
     const REPO = lookup(Object.entries(DATA.repos || {}));
     const STATUSES = lookup(Object.entries(DATA.statuses || {}));
     const repoColor = (key) => (REPO[key] && REPO[key].color) || FALLBACK_COLOR;
@@ -96,6 +108,14 @@
     const domainText = (d) => [d.name, d.desc, (d.controllers || []).join(' '), (d.api || []).join(' '), d.notes, paths(d.code)].join('\n');
     const timerText = (t) => [t.name, t.desc, t.cron, paths(t.code)].join('\n');
     const socketText = (tab) => (s) => [s.path, s.name, s.desc, paths(tab.socketCode)].join('\n');
+    // 流程的一步落在哪个端、指向哪个条目：端名标签、链接文字和状态标签都从引用目标上取，内容里不用重复写
+    const stepTarget = (s) => {
+      if (s.kind === 'f' && FEATURE_BY_ID[s.id]) { const f = FEATURE_BY_ID[s.id]; return { tab: f.tab, name: f.name, status: f.status, href: '#f/' + f.id }; }
+      if (s.kind === 's' && DOMAIN_TAB[s.id]) { const d = domainOf(s.id); return { tab: DOMAIN_TAB[s.id], name: d.name, status: d.status, href: '#s/' + d.id }; }
+      return null;
+    };
+    // 步骤连它指向的功能名一起收进来：搜功能名时，包含它的流程也能被找到
+    const flowText = (w) => [w.name, w.desc, w.notes, (w.steps || []).map((s) => s.text + ' ' + (stepTarget(s) ? stepTarget(s).name : '')).join('\n')].join('\n');
 
     // ---------- 状态、可见性、路由 ----------
     const initialState = () => ({ tab: OVERVIEW, q: '', status: 'all', open: new Set(), focus: null });
@@ -107,6 +127,8 @@
       const f = parts[0] === 'f' && FEATURE_BY_ID[parts[1]];
       // 深链接要让人直接看到目标，所以清掉搜索词和筛选
       if (f) return { ...next, tab: f.tab, q: '', status: 'all', focus: 'f-' + f.id, open: next.open.add(f.id) };
+      const w = parts[0] === 'w' && FLOW_BY_ID[parts[1]];
+      if (w) return { ...next, tab: w.tab, q: '', status: 'all', focus: 'w-' + w.id, open: next.open.add(w.id) };
       if (parts[0] === 's' && DOMAIN_TAB[parts[1]]) return { ...next, tab: DOMAIN_TAB[parts[1]], q: '', status: 'all', focus: 'd-' + parts[1] };
       if (TAB_BY_ID[parts[0]]) {
         // 状态筛选是用来「在当前这一页里挑出某类条目」的；带到下一页，会让人莫名其妙地看到空白
@@ -121,17 +143,20 @@
       const out = {};
       for (const tab of LIST_TABS) {
         out[tab.id] = tab.kind === 'features'
-          ? { features: tab.features.filter((f) => matchAll(featureText(f), ts) && byStatus(f)), domains: [], timers: [], sockets: [] }
-          : {
-            features: [],
-            domains: (tab.domains || []).filter((d) => matchAll(domainText(d), ts) && byStatus(d)),
-            timers: (tab.timers || []).filter((t) => matchAll(timerText(t), ts)),
-            sockets: (tab.sockets || []).filter((s) => matchAll(socketText(tab)(s), ts)),
-          };
+          ? { features: tab.features.filter((f) => matchAll(featureText(f), ts) && byStatus(f)), domains: [], timers: [], sockets: [], flows: [] }
+          : tab.kind === 'flows'
+            ? { features: [], domains: [], timers: [], sockets: [], flows: (tab.flows || []).filter((w) => matchAll(flowText(w), ts)) }
+            : {
+              features: [],
+              domains: (tab.domains || []).filter((d) => matchAll(domainText(d), ts) && byStatus(d)),
+              timers: (tab.timers || []).filter((t) => matchAll(timerText(t), ts)),
+              sockets: (tab.sockets || []).filter((s) => matchAll(socketText(tab)(s), ts)),
+              flows: [],
+            };
       }
       return out;
     }
-    const size = (v) => v.features.length + v.domains.length + v.timers.length + v.sockets.length;
+    const size = (v) => v.features.length + v.domains.length + v.timers.length + v.sockets.length + v.flows.length;
     // 搜索框里的结果数必须和列表里实际剩下的条目一致，所以两者共用同一份可见性计算
     function counts(state) {
       const vis = visibility(state);
@@ -175,6 +200,7 @@
     const notes = (text) => (text ? '<section class="sec"><p class="notes">' + hl(text) + '</p></section>' : '');
     const domChip = (id) => '<a class="rel-chip dom" href="#s/' + id + '" title="' + L.jumpDomain + '">' + L.domainPrefix + hl(domainOf(id).name) + '</a>';
     const featChip = (f) => '<a class="rel-chip" href="#f/' + f.id + '">' + hl(TAB_BY_ID[f.tab].name + ' · ' + f.name) + '</a>';
+    const flowChip = (w) => '<a class="rel-chip" href="#w/' + w.id + '">' + hl(w.name) + '</a>';
     const empty = (state) => '<div class="empty">' + (state.q.trim() ? fmt(L.empty, { q: esc(state.q.trim()) }) : L.emptyPlain) + '</div>';
     const groupOrder = (tab) => [...new Set(tab.features.map((f) => f.group))];
     function crossHint(state) {
@@ -189,6 +215,7 @@
     function featureHtml(f, state) {
       const open = state.q.trim() ? true : state.open.has(f.id);
       const related = FEATURES.filter((g) => g.tab !== f.tab && (g.domains || []).some((d) => (f.domains || []).includes(d)));
+      const flows = FLOWS_OF[f.id] || [];
       return '<article class="feat' + (open ? ' open' : '') + '" id="f-' + f.id + '" style="--end:' + tabColor(f.tab) + '">' +
         '<div class="feat-head" role="button" tabindex="0" aria-expanded="' + open + '">' +
         '<span class="feat-dot"></span><span class="feat-name">' + hl(f.name) + '</span>' + tag(f.status) +
@@ -198,7 +225,10 @@
         '<section class="sec"><h4>' + L.code + '</h4>' + codeList(f.code) + '</section>' +
         ((f.api || []).length ? '<section class="sec"><h4>' + L.api + '</h4><div>' + f.api.map(apiChip).join('') + '</div></section>' : '') +
         notes(f.notes) +
-        '<section class="sec"><h4>' + L.related + '</h4><div class="rel">' + (f.domains || []).map(domChip).join('') + related.map(featChip).join('') + '</div></section>' +
+        '<section class="sec"><h4>' + L.related + '</h4><div class="rel">' + (f.domains || []).map(domChip).join('') + related.map(featChip).join('') +
+        // 这项功能出现在哪些流程里：从功能卡片能看到它所在的完整业务流程
+        (flows.length ? '<div class="rel-end"><span class="rel-label">' + L.inFlows + '</span>' + flows.map(flowChip).join('') + '</div>' : '') +
+        '</div></section>' +
         '</div></article>';
     }
     function featuresHtml(tab, state, vis) {
@@ -216,6 +246,31 @@
           list.map((f) => featureHtml(f, state)).join('') + '</section>';
       });
       return html + (shown ? '' : empty(state));
+    }
+
+    // ---------- 流程页签 ----------
+    // 流程卡片沿用功能卡片的结构：默认收起、点标题展开、搜索时展开，页面脚本的展开逻辑不用另写一套
+    const flowStep = (s) => {
+      const target = stepTarget(s);
+      // 目标在数据里找不到时只显示文字（正常情况下构建已经拦住这种引用）
+      return '<li>' +
+        (target ? '<span class="flow-end" style="--c:' + tabColor(target.tab) + ';--soft:' + tabSoft(target.tab) + '">' + esc(TAB_BY_ID[target.tab].name) + '</span>' : '') +
+        '<span class="flow-text">' + hl(s.text) + '</span>' +
+        (target ? '<a class="rel-chip" href="' + target.href + '">' + hl(target.name) + '</a>' + tag(target.status) : '') +
+        '</li>';
+    };
+    function flowHtml(w, state) {
+      const open = state.q.trim() ? true : state.open.has(w.id);
+      const steps = w.steps || [];
+      return '<article class="feat flow' + (open ? ' open' : '') + '" id="w-' + w.id + '" style="--end:' + tabColor(w.tab) + '">' +
+        '<div class="feat-head" role="button" tabindex="0" aria-expanded="' + open + '">' +
+        '<span class="feat-dot"></span><span class="feat-name">' + hl(w.name) + '</span><span class="flow-count">' + fmt(L.stepCount, { n: steps.length }) + '</span>' +
+        '<span class="feat-desc">' + hl(w.desc) + '</span><span class="chev" aria-hidden="true">▾</span></div>' +
+        '<div class="feat-body"><ol class="flow-steps">' + steps.map(flowStep).join('') + '</ol>' + notes(w.notes) + '</div></article>';
+    }
+    function flowsHtml(tab, state, vis) {
+      return '<p class="intro">' + esc(tab.intro) + '</p>' + crossHint(state) +
+        vis.flows.map((w) => flowHtml(w, state)).join('') + (vis.flows.length ? '' : empty(state));
     }
 
     // ---------- 后端页签 ----------
@@ -271,7 +326,7 @@
       let html = '<div class="xres"><h3>' + fmt(L.searchTitle, { q: esc(state.q.trim()) }) + '</h3>';
       for (const tab of LIST_TABS) {
         const v = vis[tab.id];
-        html += row(tab.name, v.features.map(featChip));
+        html += row(tab.name, tab.kind === 'flows' ? v.flows.map(flowChip) : v.features.map(featChip));
         if (tab.kind === 'backend') {
           html += row(tab.name + ' · ' + L.domains, v.domains.map((d) => '<a class="rel-chip dom" href="#s/' + d.id + '">' + hl(d.name) + '</a>'));
           html += row(tab.name + ' · ' + L.timers, v.timers.map((t) => '<a class="rel-chip" href="#' + tab.id + '/timers">' + hl(t.name) + '</a>'));
@@ -389,7 +444,9 @@
     function endCard(tab) {
       const stats = tab.kind === 'features'
         ? statLine(L.featureStats, { n: tab.features.length, g: groupOrder(tab).length })
-        : statLine(L.backendStats, { n: (tab.domains || []).length, t: (tab.timers || []).length, s: (tab.sockets || []).length });
+        : tab.kind === 'flows'
+          ? statLine(L.flowStats, { n: tab.flows.length, s: tab.flows.reduce((n, w) => n + (w.steps || []).length, 0) })
+          : statLine(L.backendStats, { n: (tab.domains || []).length, t: (tab.timers || []).length, s: (tab.sockets || []).length });
       return '<a class="endcard" style="--c:' + tabColor(tab.id) + '" href="#' + tab.id + '"><h3>' + esc(tab.name) + '</h3><p>' + stats + '</p><p>' + esc(tab.desc) + '</p></a>';
     }
     function guideItems() {
@@ -399,8 +456,15 @@
       if (labels.length) items.push('<li><b>' + L.guideStatus + '</b>：' + labels.join('') + '标出了那些代码还在、但页面上未必能看到的功能' + (NOTES ? '，原因写在「' + esc(NOTES.name) + '」里' : '') + '。</li>');
       return items.join('');
     }
+    // 阅读顺序放在总览最前面：读者打开先看到「先读什么」。没有配置流程页签时，「走一条流程」这一步无从谈起，整条去掉
+    function startHtml() {
+      const flowsTab = LIST_TABS.find((t) => t.kind === 'flows');
+      const items = L.start.filter(([, text]) => flowsTab || !text.includes('{flows}'));
+      return '<section class="card start" id="o-start"><h2>' + L.startTitle + '</h2><ol class="guide">' +
+        items.map(([t, d]) => '<li><b>' + t + '</b>：' + d.replace('{flows}', () => (flowsTab ? '<a href="#' + flowsTab.id + '">「' + esc(flowsTab.name) + '」</a>' : '')) + '</li>').join('') + '</ol></section>';
+    }
     function overviewHtml(state) {
-      let html = searchResults(state) +
+      let html = searchResults(state) + startHtml() +
         (DATA.architecture ? '<section class="arch" id="o-arch">' + renderArchitecture() + '</section>' : '') +
         '<section class="group" id="o-ends"><h2>' + L.ends + '<span class="line"></span></h2><div class="cards">' + LIST_TABS.map(endCard).join('') + '</div></section>';
       if ((DATA.access || []).length) {
@@ -451,6 +515,7 @@
       if (state.tab === OVERVIEW) return overviewHtml(state);
       const tab = TAB_BY_ID[state.tab];
       if (tab.kind === 'features') return featuresHtml(tab, state, visibility(state)[tab.id]);
+      if (tab.kind === 'flows') return flowsHtml(tab, state, visibility(state)[tab.id]);
       if (tab.kind === 'backend') return backendHtml(tab, state, visibility(state)[tab.id]);
       return notesHtml(state);
     }
@@ -462,6 +527,7 @@
       };
       let links = '';
       if (state.tab === OVERVIEW) {
+        links += link('start', 'o-start', L.startTitle);
         if (DATA.architecture) links += link('arch', 'o-arch', L.arch);
         links += link('ends', 'o-ends', L.ends);
         if ((DATA.access || []).length) links += link('access', 'o-access', L.access);
@@ -471,6 +537,11 @@
         groupOrder(tab).forEach((group, idx) => {
           const n = vis.features.filter((f) => f.group === group).length;
           if (n) links += link(group, 'g-' + tab.id + '-' + idx, group, n);
+        });
+      } else if (tab.kind === 'flows') {
+        // 流程不多，目录直接列每一条，链接就是深链接
+        visibility(state)[tab.id].flows.forEach((w) => {
+          links += '<a class="toc-link" href="#w/' + w.id + '" data-target="w-' + w.id + '">' + esc(w.name) + '<span class="n">' + fmt(L.stepCount, { n: (w.steps || []).length }) + '</span></a>';
         });
       } else if (tab.kind === 'backend') {
         const vis = visibility(state)[tab.id];
@@ -501,7 +572,7 @@
     // 锚点里的段落名 → 元素 id；没有对应元素时返回 null，由调用方决定滚到哪里
     function sectionTarget(state) {
       if (!state.focus) return null;
-      return focusIds[state.focus] || (/^[fd]-/.test(state.focus) ? state.focus : null);
+      return focusIds[state.focus] || (/^[fdw]-/.test(state.focus) ? state.focus : null);
     }
     const searchCountText = (n) => (n ? fmt(L.results, { n }) : L.noResults);
 

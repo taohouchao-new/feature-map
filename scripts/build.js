@@ -109,6 +109,7 @@ function why(e) {
 const summarize = (tab) => {
   if (tab.kind === 'features') return `${tab.features.length} 项功能，${new Set(tab.features.map((f) => f.group)).size} 组`;
   if (tab.kind === 'backend') return `${tab.domains.length} 个业务域，${tab.timers.length} 个定时任务，${tab.sockets.length} 个 WebSocket 端点`;
+  if (tab.kind === 'flows') return `${tab.flows.length} 条流程，${tab.flows.reduce((n, w) => n + w.steps.length, 0)} 步`;
   return `${tab.sections.length} 个段落`;
 };
 

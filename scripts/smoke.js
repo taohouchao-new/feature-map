@@ -61,7 +61,7 @@ const count = (html, re) => (html.match(re) || []).length;
 
 function runSmoke(html) {
   const problems = [];
-  const report = { tabs: [], features: 0, domains: 0 };
+  const report = { tabs: [], features: 0, domains: 0, flows: 0 };
   const dom = stubDom();
   let data;
   try {
@@ -102,12 +102,12 @@ function runSmoke(html) {
     const tab = data.tabs.find((t) => t.id === id);
     const name = tab ? tab.name : '总览';
     const out = go('#' + id);
-    const unit = !tab ? [] : tab.kind === 'features' ? ['项功能', /<article class="feat/g] : tab.kind === 'backend' ? ['个业务域', /<article class="dom/g] : ['个段落', /<section class="group" id="n-(?!maintain")/g];
-    // 总览的段落：架构图、各端、访问方式、使用说明
-    const items = unit.length ? count(out, unit[1]) : count(out, /<section class="(?:arch|group|card)" id="o-/g);
+    const unit = !tab ? [] : tab.kind === 'features' ? ['项功能', /<article class="feat/g] : tab.kind === 'flows' ? ['条流程', /<article class="feat flow/g] : tab.kind === 'backend' ? ['个业务域', /<article class="dom/g] : ['个段落', /<section class="group" id="n-(?!maintain")/g];
+    // 总览的段落：阅读顺序、架构图、各端、访问方式、使用说明
+    const items = unit.length ? count(out, unit[1]) : count(out, /<section class="(?:arch|group|card(?: start)?)" id="o-/g);
     report.tabs.push(`${name}：${items} ${unit.length ? unit[0] : '个段落'}`);
     // 本来就没有条目的页签显示空态提示，不算渲染失败；所以比的是「数据里的条数」而不是「有没有东西」
-    const expected = !tab ? 0 : tab.kind === 'features' ? tab.features.length : tab.kind === 'backend' ? (tab.domains || []).length + (tab.timers || []).length + (tab.sockets || []).length : tab.sections.length;
+    const expected = !tab ? 0 : tab.kind === 'features' ? tab.features.length : tab.kind === 'flows' ? tab.flows.length : tab.kind === 'backend' ? (tab.domains || []).length + (tab.timers || []).length + (tab.sockets || []).length : tab.sections.length;
     // 后端页签里定时任务和 WebSocket 是表格行，表头是 <tr><th>，不会被算进去
     const shown = tab && tab.kind === 'backend' ? count(out, /<article class="dom|<tr><td/g) : items;
     if (tab) check(shown === expected, `页签「${name}」的条目数对不上：数据里 ${expected} 条，页面上渲染出 ${shown} 条`);
@@ -131,12 +131,17 @@ function runSmoke(html) {
       report.domains += 1;
       check(go('#s/' + d.id).includes(`id="d-${d.id}"`), `深链接 #s/${d.id} 找不到目标业务域`);
     }
+    for (const w of tab.flows || []) {
+      report.flows += 1;
+      check(go('#w/' + w.id).includes(`class="feat flow open" id="w-${w.id}"`), `深链接 #w/${w.id} 没有打开并展开目标流程`);
+    }
   }
   // 页面上出现过的每个站内链接：要落到对应的页签；带段落的，要找得到那个段落
   const ownerTab = (href) => {
     const [kind, id] = href.slice(1).split('/');
     if (kind === 'f') return data.tabs.find((t) => (t.features || []).some((f) => f.id === id)).id;
     if (kind === 's') return data.tabs.find((t) => (t.domains || []).some((d) => d.id === id)).id;
+    if (kind === 'w') return data.tabs.find((t) => (t.flows || []).some((w) => w.id === id)).id;
     try { return decodeURIComponent(href.slice(1)).split('/')[0]; } catch (e) { return ''; }
   };
   for (const href of links) {
@@ -145,7 +150,7 @@ function runSmoke(html) {
     check(active() === want, `链接 ${href} 没有落到对应的页签（应在「${want}」，当前高亮的是「${active()}」）`);
     if (href.slice(1).includes('/')) check(dom.calls.lastById && out.includes(`id="${dom.calls.lastById}"`), `链接 ${href} 找不到要定位到的段落`);
   }
-  for (const hash of ['#f/not-exist', '#s/not-exist', '#no-such-tab', '#%%%']) {
+  for (const hash of ['#f/not-exist', '#s/not-exist', '#w/not-exist', '#no-such-tab', '#%%%']) {
     sane(go(hash), '非法锚点的回落结果');
     check(active() === 'overview', `非法锚点 ${hash} 没有回落到总览`);
   }
@@ -261,7 +266,7 @@ function main() {
   }
   const { problems, report } = runSmoke(fs.readFileSync(file, 'utf8'));
   for (const line of report.tabs) console.log('  ' + line);
-  console.log(`  深链接：${report.features} 项功能、${report.domains} 个业务域`);
+  console.log(`  深链接：${report.features} 项功能、${report.domains} 个业务域、${report.flows} 条流程`);
   if (problems.length) {
     console.error(`冒烟失败，共 ${problems.length} 处：`);
     problems.slice(0, 30).forEach((p) => console.error('  - ' + p));

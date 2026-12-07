@@ -601,3 +601,67 @@ test('架构图：{count:页签id} 要指向功能页签，站内链接可以指
   assert.deepEqual(href('#overview'), []);
   assert.deepEqual(href('#nope'), ['链接目标不存在：architecture.backend#nope']);
 });
+
+// ---------- 业务流程 ----------
+
+// 在最小可用的输入上加一个流程页签；各个测试在它上面制造一种情况
+function flowsInput() {
+  const input = validInput();
+  input.config.tabs.push({ id: 'flows', name: '业务流程', kind: 'flows', source: './content.flows.js', color: '#5b32b5', desc: '按先后顺序串起各端的操作' });
+  input.sources.flows = {
+    intro: '流程说明',
+    flows: [{ id: 'user', name: '用户：从新建到登录', desc: '运营新建用户后，用户在小程序补全资料', steps: [{ ref: 'f:user', text: '运营新建用户' }, { ref: 's:user', text: '系统保存用户资料' }], notes: '容易踩的点' }],
+  };
+  return input;
+}
+
+test('流程：步骤只存引用；页签写在功能页签前面时，引用照样校验，页签顺序按 config.tabs', () => {
+  const input = flowsInput();
+  input.config.tabs.unshift(input.config.tabs.pop());
+  const { data, errors, warnings } = build(input);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(data.tabs.map((t) => t.id), ['flows', 'admin', 'api', 'notes'], '页签顺序按 config.tabs，不按处理顺序');
+  const [flow] = data.tabs[0].flows;
+  assert.equal(flow.tab, 'flows');
+  assert.deepEqual(flow.steps, [{ text: '运营新建用户', kind: 'f', id: 'user' }, { text: '系统保存用户资料', kind: 's', id: 'user' }]);
+  assert.equal(flow.notes, '容易踩的点');
+});
+
+test('流程：步骤必须指向已有的功能或业务域，至少两步；缺字段和类型写错都要报出来', async (t) => {
+  const cases = [
+    ['引用了不存在的功能', (i) => { i.sources.flows.flows[0].steps[0].ref = 'f:ghost'; }, /流程 user第 1 步引用了不存在的条目：f:ghost（写成 f:功能id 或 s:业务域id）/],
+    ['引用少了前缀', (i) => { i.sources.flows.flows[0].steps[0].ref = 'user'; }, /流程 user第 1 步引用了不存在的条目：user/],
+    ['引用了不存在的业务域', (i) => { i.sources.flows.flows[0].steps[1].ref = 's:ghost'; }, /流程 user第 2 步引用了不存在的条目：s:ghost/],
+    ['只有一步', (i) => { i.sources.flows.flows[0].steps.pop(); }, /流程 user至少要有 2 步/],
+    ['流程 id 重复', (i) => { i.sources.flows.flows.push({ ...i.sources.flows.flows[0] }); }, /流程 id 重复：user/],
+    ['流程 id 非法', (i) => { i.sources.flows.flows[0].id = 'User'; }, /流程 id 非法：User/],
+    ['缺少 desc', (i) => { delete i.sources.flows.flows[0].desc; }, /流程 user 缺少 desc/],
+    ['步骤缺少 text', (i) => { delete i.sources.flows.flows[0].steps[0].text; }, /流程 user第 1 步 缺少 text/],
+    ['flows 写成了对象', (i) => { i.sources.flows.flows = {}; }, /内容文件 flows 的 flows 必须是数组（现在写成了对象）/],
+    // steps 在功能里是字符串的数组：流程里写成同样的形状不能被当成合法
+    ['steps 写成了字符串', (i) => { i.sources.flows.flows[0].steps = '一步'; }, /内容文件 flows 的 flows 第 1 项的 steps 必须是数组（现在写成了一段文字）/],
+    ['步骤写成了字符串', (i) => { i.sources.flows.flows[0].steps = ['一步', '两步']; }, /流程 user的步骤列表 第 1 项不是对象/],
+    ['text 写成了数字', (i) => { i.sources.flows.flows[0].steps[0].text = 42; }, /steps 第 1 项的 text 必须是字符串（现在写成了数字）/],
+    ['ref 写成了对象', (i) => { i.sources.flows.flows[0].steps[0].ref = { id: 'user' }; }, /steps 第 1 项的 ref 必须是字符串（现在写成了对象）/],
+  ];
+  for (const [name, breakIt, re] of cases) {
+    await t.test(name, () => {
+      const input = flowsInput();
+      breakIt(input);
+      let out;
+      assert.doesNotThrow(() => { out = build(input); }, name);
+      assert.ok(out.errors.some((e) => re.test(e)), `应报错 ${re}，实际：${JSON.stringify(out.errors)}`);
+    });
+  }
+});
+
+test('流程：内容文件里放了别的页签的字段时提醒；#overview/start 是合法的站内链接', () => {
+  const input = flowsInput();
+  input.sources.flows.features = input.sources.admin.features;
+  const { warnings } = build(input);
+  assert.ok(warnings.some((w) => /内容文件 flows（\.\/content\.flows\.js）的 features 不会被使用：flows 页签只认 intro、flows$/.test(w)), JSON.stringify(warnings));
+  const other = validInput();
+  other.config.architecture.backend.href = '#overview/start';
+  assert.deepEqual(build(other).errors, []);
+});

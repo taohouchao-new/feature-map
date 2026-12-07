@@ -18,7 +18,19 @@ test('冒烟：完好的产物通过，并报告每个页签的条目数', () =>
   assert.deepEqual(problems, []);
   assert.equal(report.features, 4);
   assert.equal(report.domains, 2);
-  assert.deepEqual(report.tabs, ['总览：4 个段落', '管理后台：2 项功能', '小程序：2 项功能', '后端：2 个业务域', '接手须知：6 个段落']);
+  assert.equal(report.flows, 1);
+  // 总览的段落：阅读顺序、架构图、各端、访问方式、使用说明
+  assert.deepEqual(report.tabs, ['总览：5 个段落', '管理后台：2 项功能', '小程序：2 项功能', '后端：2 个业务域', '接手须知：6 个段落', '业务流程：1 条流程']);
+});
+
+test('冒烟：流程没渲染出来、深链接没把流程展开时会被发现', () => {
+  const dropped = runSmoke(html.replace("vis.flows.map((w) => flowHtml(w, state)).join('')", "''"));
+  assert.ok(dropped.problems.some((p) => /页签「业务流程」的条目数对不上：数据里 1 条，页面上渲染出 0 条/.test(p)), JSON.stringify(dropped.problems));
+  const shut = runSmoke(html.replace("focus: 'w-' + w.id, open: next.open.add(w.id)", "focus: 'w-' + w.id"));
+  assert.ok(shut.problems.some((p) => /深链接 #w\/user-flow 没有打开并展开目标流程/.test(p)), JSON.stringify(shut.problems));
+  // 步骤指向的功能链接要落到功能所在的页签
+  const misplaced = runSmoke(html.replace("tab: w.tab, q: '', status: 'all'", "tab: 'app', q: '', status: 'all'"));
+  assert.ok(misplaced.problems.some((p) => /链接 #w\/user-flow 没有落到对应的页签（应在「flows」/.test(p)), JSON.stringify(misplaced.problems));
 });
 
 test('冒烟：粘合层与引擎对接不上时，报告启动失败而不是抛错', () => {
@@ -93,6 +105,8 @@ test('样式：几条防溢出的规则没有被改掉（都是在真实浏览�
   assert.match(rule('body'), /overflow-wrap:\s*anywhere/, '正文要允许在放不下的片段内部断行');
   // 端名和它的功能标签要占满一行，换行时才不会分家
   assert.match(rule('\\.rel-end'), /flex:\s*1 1 100%/, '每个端的端名与标签要包成占满一行的一组');
+  // 流程步骤里的功能标签：正文允许在任何字符处断行，标签不禁止的话会被从中间拆到两行（真实浏览器里踩到）
+  assert.match(rule('\\.flow-steps \\.rel-chip'), /white-space:\s*nowrap/, '流程步骤里的功能标签不能在中间断行');
 });
 
 test('冒烟：命令行入口能跑，找不到目录时给出用法提示', () => {
